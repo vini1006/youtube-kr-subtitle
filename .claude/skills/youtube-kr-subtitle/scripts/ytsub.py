@@ -19,6 +19,15 @@ ABBREV = re.compile(r"^(mr|mrs|ms|dr|prof|st|vs|etc|e\.g|i\.e|no|[a-z])\.$", re.
 CONJ = {"and", "but", "so", "because", "which", "that", "when", "if", "or", "while", "where", "who",
         "until", "before", "after", "than", "then", "to", "for", "with", "from", "into", "as", "in", "on", "by"}
 
+# 한글 줄바꿈: 앞말에 붙는 말, 뒷말을 꾸미는 말, 절의 끝, 관형형, 조사
+KO_BOUND = re.compile(r"(수|것|건|걸|게|겁|때|적|줄|뿐|만큼|동안|대신|뒤|후|전|중|번|번째|개|대|명|가지)(?![가-힣])"
+                      r"|(수|것|때|번째|번|개|명|대|가지|동안|중|뒤|전)(이|가|은|는|을|를|의|에|도|만|로|까지|마다|부터|입니다|이고|보다)(?![가-힣])"
+                      r"|(겁니다|것입니다|있|없|않|합니다|하는|됩니다|아니라|위한|대한)")
+KO_MODIFIER = re.compile(r"^(한|두|세|네|다섯|여섯|몇|첫|이|그|저|각|매|모든|여러|어느|어떤|무슨|다른|새|옛|큰|작은|아주|가장|같은|남은|많은|짧은|더|안|못|또|약|초당|총)$")
+KO_CLAUSE = re.compile(r"([가-힣](면|고|서|니|며|지만|는데|은데|려고|느라|도록|때마다|아도|어도|해도|나도|돼도|라도))$")
+KO_ADNOMINAL = re.compile(r"(짜리|별도|(하|있|없|않|되|라|다|쓰|오|가|주|보|드|르|리|나|키|이)는)$")
+KO_PARTICLE = re.compile(r"[가-힣A-Za-z0-9%)](이|가|을|를|에|에서|에게|로|와|과|도|만|까지|부터|보다|처럼|마다)$")
+
 
 class Stop(Exception):
     pass
@@ -109,6 +118,42 @@ def wrap(text, width):
     return "\n".join(min(cuts, key=lambda c: (max(len(c[0]), len(c[1])) > width, abs(len(c[0]) - len(c[1])))))
 
 
+def ko_break(prev, nxt):
+    """한글 두 어절 사이에서 줄을 나눌 때의 어색함. 작을수록 자연스럽다."""
+    end = prev.rstrip("\"'”’)")
+    if re.search(r"[.?!]$", end):
+        return -3
+    if end.endswith(","):
+        return -1
+    if KO_BOUND.match(nxt) or KO_MODIFIER.search(end):
+        return 14  # "할 / 수", "세 / 번째", "큰 / 서버"
+    if KO_CLAUSE.search(end):
+        return 2
+    if KO_ADNOMINAL.search(end):
+        return 7   # "쓰는 / 토큰 버킷"
+    if re.search(r"[은는]$", end):
+        return 2
+    if re.search(r"[을를]$", end):
+        return 7   # "요청을 / 쏟아붓는"
+    if KO_PARTICLE.search(end):
+        return 5
+    return 11      # 조사 없는 명사: "멱등 / 키"
+
+
+def wrap_ko(text, width):
+    """한글을 두 줄 이하로, 뜻이 끊기지 않는 곳에서 나눈다. 비슷하면 줄 길이가 고른 쪽을 고른다."""
+    ws = text.split()
+    if len(text) <= width or len(ws) < 2:
+        return text
+
+    def cost(i):
+        a, b = len(" ".join(ws[:i])), len(" ".join(ws[i:]))
+        return max(a, b) > width, ko_break(ws[i - 1], ws[i]) + 7 * abs(a - b) / width, max(a, b)
+
+    i = min(range(1, len(ws)), key=cost)
+    return " ".join(ws[:i]) + "\n" + " ".join(ws[i:])
+
+
 def fits(text):
     return all(len(l) <= LINE for l in wrap(text, LINE).split("\n"))
 
@@ -173,7 +218,7 @@ def stamp(t):
     return "%02d:%02d:%02d,%03d" % (ms // 3600000, ms // 60000 % 60, ms // 1000 % 60, ms % 1000)
 
 
-def write_srt(path, cues, width):
+def write_srt(path, cues, width, wrap=wrap):
     path.write_text("\n".join("%d\n%s --> %s\n%s\n" % (i, stamp(a), stamp(b), wrap(t, width))
                               for i, (a, b, t) in enumerate(cues, 1)), encoding="utf-8")
 
@@ -335,7 +380,7 @@ def assemble(vid):
         raise Stop("\n".join(problems))
     en = [[a, b, fixes.get(i, t)] for i, (a, b, t) in enumerate(cues, 1)]
     write_srt(d / "en.srt", en, LINE)
-    write_srt(target, [[a, b, ko[i]] for i, (a, b, _) in enumerate(cues, 1)], KO_LINE)
+    write_srt(target, [[a, b, ko[i]] for i, (a, b, _) in enumerate(cues, 1)], KO_LINE, wrap_ko)
     meta["ko_hash"] = digest(target)
     save(d / "meta.json", meta)
     print("영어 %d개, 한글 %d개" % (check_srt(d / "en.srt"), check_srt(target)))

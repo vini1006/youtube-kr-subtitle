@@ -108,6 +108,26 @@ class Assemble(Base):
         self.assertEqual([c[:2] for c in en], [c[:2] for c in ko])
         self.assertEqual(ko[1][2], "캐시는 매우 빠릅니다.")
 
+    def test_korean_lines_break_between_phrases(self):
+        self.two_cues()
+        for want in ["벤은 아무거나 좋다고 해 놓고,\n전부 싫다고 합니다.",
+                     "다음은 두 번째, 그다음은 세 번째로,\n그리고 다시 처음으로 갑니다.",
+                     "투표가 끝나면\n그룹 전원에게 알리는 기능입니다.",
+                     "이걸 풀 테이블 스캔이라고 합니다.\n점심 부하 속에서는"]:
+            self.ko("1|%s\n2|캐시는 빠릅니다.\n" % want.replace("\n", " "))
+            self.run_cmd("assemble", VID)
+            self.assertEqual(srt(self.work / "ko.srt")[0][2], want)
+
+    def test_korean_line_limit_wins_over_phrase_boundary(self):
+        self.two_cues()
+        text = "그렇습니다. 복제본은 데이터를 복사해 더 많이 읽고 장애를 견디게 합니다."
+        self.ko("1|%s\n2|캐시는 빠릅니다.\n" % text)
+        self.run_cmd("assemble", VID)
+        lines = srt(self.work / "ko.srt")[0][2].split("\n")
+        self.assertEqual(" ".join(lines), text)
+        self.assertEqual(len(lines), 2)
+        self.assertLessEqual(max(map(len, lines)), 25)
+
     def test_reports_missing_duplicate_empty_and_unknown_numbers(self):
         self.two_cues()
         for text, word in [("1|안녕하세요.\n", "2"), ("1|가\n1|나\n2|다\n", "1"), ("1|가\n2|\n", "2"), ("1|가\n2|나\n9|다\n", "9")]:
