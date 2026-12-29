@@ -88,3 +88,7 @@ python3 -m unittest discover tests
 ## 주의
 
 개인 학습용으로 만들었습니다. 영상을 내려받기 전에 YouTube 약관과 영상의 저작권을 확인하고, 결과물을 허락 없이 배포하지 마세요. 번역할 때 자막, 제목, 설명이 Claude로 전송됩니다.
+
+## 라이선스
+
+[MIT](LICENSE)
